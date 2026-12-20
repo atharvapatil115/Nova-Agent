@@ -1,5 +1,6 @@
 import json
 import os 
+from app.agent.history import recent_history
 from app.agent.tools.registry import ToolRegistry
 from app.agent.prompts import SYSTEM_PROMPT
 from app.agent.state import AgentState
@@ -289,23 +290,8 @@ class MailAgent:
         ]
        
     def _trim_messages(self):
-                      """
-                      Keep the system prompt and recent conversation context,
-                      while preventing unbounded LLM request growth.
-                      """
-          
-                      MAX_MESSAGES = 30
-          
-                      if len(self.messages) <= MAX_MESSAGES:
-                          return
-          
-                      system_message = self.messages[0]
-                      recent_messages = self.messages[-(MAX_MESSAGES - 1):]
-          
-                      self.messages = [
-                          system_message,
-                          *recent_messages,
-                      ]
+        self.messages = recent_history(self.messages)
+
     async def start(
         self,
         user_input: str,
@@ -395,6 +381,13 @@ class MailAgent:
             )
 
             self._trim_messages()
+            if len(self.messages) == 1:
+                # The latest batch alone exceeded the history window.
+                # Do not ask the model to plan again without its results.
+                return (
+                    "The tool results exceeded the conversation limit. "
+                    "Some actions may have completed. Check them before retrying."
+                )
 
             # Tell the LLM to plan the current batch of actions together.
             # This instruction is ephemeral and is removed after generation,
